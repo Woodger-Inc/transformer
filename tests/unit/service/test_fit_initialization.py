@@ -188,6 +188,38 @@ def test_predict_still_rejects_a_new_data_contract_digest():
     assert raised.value.message == (
         "model data contract does not match the requested job"
     )
+    assert raised.value.detail["reason"] == "DIGEST_MISMATCH"
+
+
+@pytest.mark.parametrize("field", ["seqLen", "featureDim"])
+def test_predict_rejects_incompatible_geometry_even_with_matching_digest(field):
+    command, parent = _published_model_command()
+    data_contract = {**command.data_contract, field: 3}
+    command = replace(
+        command,
+        operation="predict",
+        data_contract=data_contract,
+        source_encoding={
+            "featureBlocks": [
+                {"windowRows": 1, "nativeRowWidth": data_contract["featureDim"]},
+            ],
+        },
+        model_label=None,
+        model_config=None,
+        model_contract=None,
+        training_config=None,
+        semantic_digests=None,
+        initialization_source=None,
+    )
+    action, prepared, verified = _action_for_parent(parent)
+
+    with pytest.raises(ServiceError) as raised:
+        action.create(command)
+
+    assert raised.value.code is ErrorCode.MODEL_SCHEMA_MISMATCH
+    assert raised.value.detail is None
+    assert not prepared
+    assert not verified
 
 
 def test_published_model_fit_rejects_a_legacy_checkpoint_format():

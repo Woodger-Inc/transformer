@@ -75,6 +75,14 @@ def verify_model_for_predict(
 ) -> ModelConfig:
     model_config = verify_model_integrity(model)
     _verify_data_compatibility(model.semantic_digests, data_contract)
+    if (
+        data_contract.get("seqLen") != model_config.seq_len
+        or data_contract.get("featureDim") != model_config.feature_dim
+    ):
+        raise ServiceError(
+            ErrorCode.MODEL_SCHEMA_MISMATCH,
+            "prediction tensor geometry does not match the published model",
+        )
     return model_config
 
 

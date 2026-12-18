@@ -562,10 +562,13 @@ def _validate_model_topology_schema(document: JsonObject, schema_name: str) -> N
 def _data_binding(document: Mapping[str, object]) -> DataBindingFields:
     geometry = _object(document, "tensorGeometry")
     feature_dim = _integer(geometry, "featureDim")
-    layout = canonical_source_encoding(
-        document["inputLayout"],
-        feature_dim=feature_dim,
-    )
+    try:
+        layout = canonical_source_encoding(
+            document["inputLayout"],
+            feature_dim=feature_dim,
+        )
+    except ValueError as exc:
+        raise invalid(str(exc)) from exc
     return {
         "dataContractSha256": _string(document, "dataContractSha256"),
         "seqLen": _integer(geometry, "seqLen"),

@@ -1,3 +1,4 @@
+import json
 import math
 from copy import deepcopy
 
@@ -10,13 +11,16 @@ from app.contracts.flight.v24.arrow import (
     canonical_input_schema,
     validate_target_values,
 )
+from app.contracts.flight.v24.constants import FIT_CREATE_ACTION, PREDICT_CREATE_ACTION
 from app.contracts.flight.v24.target_value_error import TargetValueError
 from app.contracts.semantic.v7 import ModelContract
+from app.project import PROJECT_ROOT
 from app.service.adapters.inbound.flight.arrow import (
     InputBatchValidator,
     schema_fingerprint,
     validate_prediction_file,
 )
+from app.service.adapters.inbound.flight.validation import validate_action_request
 from app.service.domain.errors import ServiceError
 from app.service.domain.job import ErrorCode
 from tests.fixture_documents import semantic_fixture_document
@@ -149,6 +153,28 @@ def test_predict_schema_rejects_fit_schema_and_feature_mismatch():
             max_payload_bytes=2048,
             max_rows=10,
         )
+
+
+@pytest.mark.parametrize("action", [FIT_CREATE_ACTION, PREDICT_CREATE_ACTION])
+def test_create_rejects_feature_blocks_inconsistent_with_tensor_geometry(action):
+    path = PROJECT_ROOT / "app/contracts/flight/v24/fixtures/json/fit-create.post-norm.json"
+    document = json.loads(path.read_text(encoding="utf-8"))
+    if action == PREDICT_CREATE_ACTION:
+        document = {
+            "requestId": document["requestId"],
+            "idempotencyKey": document["idempotencyKey"],
+            "device": document["device"],
+            "modelRef": "mdl_" + "a" * 32,
+            "dataBinding": document["dataBinding"],
+        }
+    document["dataBinding"]["inputLayout"] = SOURCE_ENCODING
+    document["dataBinding"]["tensorGeometry"]["featureDim"] = 5
+
+    with pytest.raises(ServiceError) as raised:
+        validate_action_request(action, document)
+
+    assert raised.value.code is ErrorCode.INVALID_ARGUMENT
+    assert "featureDim" in raised.value.message
 
 
 def test_compact_input_rejects_noncontiguous_and_out_of_bounds_offsets():

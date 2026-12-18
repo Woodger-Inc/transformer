@@ -13,6 +13,13 @@
   13.2.2, PyArrow до 26.0.1 и SQLAlchemy до 2.1.10. Для проверки типов
   Arrow и Flight добавлен `pyarrow-stubs`.
 
+### Исправлено
+
+- `predict.create` отклоняет несовместимые `seqLen` и `featureDim` до загрузки
+  данных, даже если `dataContractSha256` совпадает с моделью.
+- Если суммарная ширина блоков признаков расходится с `featureDim`,
+  `fit.create` и `predict.create` возвращают `INVALID_ARGUMENT` вместо `INTERNAL`.
+
 ## [0.1.23] - 2026-10-11
 
 ### Добавлено
