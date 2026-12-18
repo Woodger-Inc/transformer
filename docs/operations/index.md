@@ -22,6 +22,7 @@ API — в спецификациях `app/contracts/`, причины реше�
 
 - [Эксплуатация сервиса](flight-service.md): требования, хранение данных,
   запуск, остановка, восстановление и диагностика.
+- [Docker Compose](../deployment/docker-vps.md) для запуска на CPU или NVIDIA GPU.
 - [Развёртывание через systemd](../deployment/systemd.md): проверенная процедура
   ручной установки на Fedora.
 - [Настройка OpenSearch](../deployment/opensearch.md): индексы, доставка метрик

@@ -51,7 +51,9 @@
 ./.venv/bin/python app/main.py flight serve --host=127.0.0.1 --port=8815
 ```
 
-Для постоянной работы настройте [запуск через systemd](./deployment/systemd.md).
+Для постоянной работы настройте [Docker Compose](./deployment/docker-vps.md)
+или [systemd](./deployment/systemd.md). Запускайте только один экземпляр
+сервиса на одну базу и её каталоги данных.
 
 Для обучения клиент передаёт `ModelContract` в запросе `fit`, а для предсказания
 указывает обученную модель через `modelRef` в запросе `predict`. В обоих случаях

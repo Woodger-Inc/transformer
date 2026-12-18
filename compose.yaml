@@ -1,0 +1,53 @@
+services:
+  transformer:
+    image: ${TRANSFORMER_IMAGE:-transformer:local}
+    pull_policy: never
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 60s
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    ports:
+      - "${TRANSFORMER_BIND_IP:-127.0.0.1}:8815:8815"
+    extra_hosts:
+      - "host.docker.internal=host-gateway"
+    env_file:
+      - .env
+    environment:
+      TMPDIR: /tmp
+      TRANSFORMER_REQUIRE_STORAGE_MATCH: "true"
+    volumes:
+      - type: bind
+        source: ${TRANSFORMER_DATA_DIR:-/var/lib/transformer}/runtime
+        target: /tmp/transformer
+        bind:
+          create_host_path: false
+          selinux: z
+      - type: bind
+        source: ${TRANSFORMER_DATA_DIR:-/var/lib/transformer}/models
+        target: /app/models
+        bind:
+          create_host_path: false
+          selinux: z
+      - type: bind
+        source: ${TRANSFORMER_DATA_DIR:-/var/lib/transformer}/recovery
+        target: /app/recovery
+        bind:
+          create_host_path: false
+          selinux: z
+      - type: bind
+        source: ${TRANSFORMER_DATA_DIR:-/var/lib/transformer}/telemetry
+        target: /app/telemetry
+        bind:
+          create_host_path: false
+          selinux: z
+    healthcheck:
+      test:
+        - CMD
+        - /app/.venv/bin/python
+        - -c
+        - "import socket; socket.create_connection(('127.0.0.1', 8815), timeout=2).close()"
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 30s

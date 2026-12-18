@@ -26,7 +26,10 @@ Transformer обучает модели PyTorch и выполняет предс
 
 ## Установка и проверка
 
-Из корня репозитория:
+Для запуска на CPU или NVIDIA GPU в контейнере используйте
+[инструкцию Docker Compose](./docs/deployment/docker-vps.md).
+
+Для локальной установки выполните команды из корня репозитория.
 
 ```sh
 /usr/bin/python3 -m venv --clear .venv
@@ -55,6 +58,7 @@ db migrations status|apply|rollback
 - [Начало работы](./docs/getting-started.md)
 - [Интеграция с Flight](./docs/flight-integration.md)
 - [Эксплуатация и администрирование](./docs/operations/index.md)
+- [Развёртывание через Docker Compose](./docs/deployment/docker-vps.md)
 - [Развёртывание через systemd](./docs/deployment/systemd.md)
 - [Функции потерь и регуляризация](./docs/losses.md)
 - [Обучение и восстановление](./docs/training-runtime.md)
