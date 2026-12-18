@@ -1,7 +1,7 @@
 import time
 from collections.abc import Iterator, Mapping
 from pathlib import Path
-from typing import NoReturn, Protocol, cast
+from typing import NoReturn, Protocol, TypedDict, cast
 
 import pyarrow.flight as flight
 
@@ -73,23 +73,13 @@ class _CallContext(Protocol):
     def is_cancelled(self) -> bool: ...
 
 
-class _Action(Protocol):
-    type: str
-    body: object
+class _TlsServerOptions(TypedDict, total=False):
+    tls_certificates: list[tuple[str | bytes, str | bytes]]
+    verify_client: bool
+    root_certificates: bytes
 
 
-class _ActionTypeFactory(Protocol):
-    def __call__(self, name: str, description: str) -> object: ...
-
-
-class _ExceptionFactory(Protocol):
-    def __call__(self, message: str) -> Exception: ...
-
-
-_FLIGHT_ERROR = cast(type[Exception], vars(flight)["FlightError"])
-class TransformerFlightServer(
-    flight.FlightServerBase,  # pyright: ignore[reportUnknownMemberType, reportPrivateImportUsage, reportUntypedBaseClass]
-):
+class TransformerFlightServer(flight.FlightServerBase):
     """Тонкий адаптер Flight; выполнение Torch принадлежит дочернему процессу Worker."""
 
     def __init__(
@@ -109,31 +99,30 @@ class TransformerFlightServer(
         self.output_handler = output_handler
         self.metrics = metrics or OperationalMetrics()
         self.logger = logger or JsonLogger()
-        middleware = {
+        middleware: dict[str, flight.ServerMiddlewareFactory] = {
             MIDDLEWARE_KEY: BearerAuthMiddlewareFactory(
                 authenticator,
                 self.metrics,
                 self.logger,
             )
         }
-        super().__init__(  # pyright: ignore[reportUnknownMemberType]
+        super().__init__(
             (self.config.host, self.config.port),
             middleware=middleware,
             **tls_server_options(self.config),
         )
 
-    def list_actions(self, context: _CallContext) -> list[object]:
+    def list_actions(self, context: _CallContext) -> list[flight.ActionType]:
         authenticated_owner_subject(context)
-        action_type = cast(_ActionTypeFactory, vars(flight)["ActionType"])
         return [
-            action_type(name, ACTION_DESCRIPTIONS[name])
+            flight.ActionType(name, ACTION_DESCRIPTIONS[name])
             for name in ACTIONS
         ]
 
     def do_action(
         self,
         context: _CallContext,
-        action: _Action,
+        action: flight.Action,
     ) -> Iterator[bytes]:
         started = time.monotonic()
         request: ValidatedActionRequest | None = None
@@ -154,7 +143,7 @@ class TransformerFlightServer(
         except ServiceError as exc:
             self._log_action(action.type, request, exc.code.value, started)
             raise to_flight_exception(exc) from None
-        except _FLIGHT_ERROR:
+        except flight.FlightError:
             self._log_action(action.type, request, "FLIGHT_ERROR", started)
             raise
         except Exception as exc:
@@ -175,7 +164,7 @@ class TransformerFlightServer(
             self.upload_handler.handle(owner, descriptor, reader, writer)
         except ServiceError as exc:
             raise to_flight_exception(exc) from None
-        except _FLIGHT_ERROR:
+        except flight.FlightError:
             raise
         except Exception as exc:
             self._raise_internal("DoPut", exc)
@@ -183,8 +172,8 @@ class TransformerFlightServer(
     def get_flight_info(
         self,
         context: _CallContext,
-        descriptor: object,
-    ) -> object:
+        descriptor: flight.FlightDescriptor,
+    ) -> flight.FlightInfo:
         try:
             owner = authenticated_owner_subject(context)
             if self.output_handler is None:
@@ -192,7 +181,7 @@ class TransformerFlightServer(
             return self.output_handler.get_flight_info(owner, descriptor)
         except ServiceError as exc:
             raise to_flight_exception(exc) from None
-        except _FLIGHT_ERROR:
+        except flight.FlightError:
             raise
         except Exception as exc:
             self._raise_internal("GetFlightInfo", exc)
@@ -201,7 +190,7 @@ class TransformerFlightServer(
         self,
         context: _CallContext,
         ticket: object,
-    ) -> object:
+    ) -> flight.FlightDataStream:
         try:
             owner = authenticated_owner_subject(context)
             if self.output_handler is None:
@@ -209,7 +198,7 @@ class TransformerFlightServer(
             return self.output_handler.do_get(context, owner, ticket)
         except ServiceError as exc:
             raise to_flight_exception(exc) from None
-        except _FLIGHT_ERROR:
+        except flight.FlightError:
             raise
         except Exception as exc:
             self._raise_internal("DoGet", exc)
@@ -220,8 +209,7 @@ class TransformerFlightServer(
             method=method,
             errorType=type(error).__name__,
         )
-        factory = cast(_ExceptionFactory, vars(flight)["FlightInternalError"])
-        raise factory("INTERNAL: internal service error") from None
+        raise flight.FlightInternalError("INTERNAL: internal service error") from None
 
     def _log_action(
         self,
@@ -244,14 +232,14 @@ class TransformerFlightServer(
         self.logger.event("flight.action.completed", **fields)
 
 
-def tls_server_options(config: FlightServerConfig) -> dict[str, object]:
+def tls_server_options(config: FlightServerConfig) -> _TlsServerOptions:
     if not config.tls_enabled:
         return {}
     if config.tls_cert_file is None or config.tls_key_file is None:
         raise ValueError("TLS certificate and private key are required")
     certificate = Path(config.tls_cert_file).read_bytes()
     private_key = Path(config.tls_key_file).read_bytes()
-    options: dict[str, object] = {
+    options: _TlsServerOptions = {
         "tls_certificates": [(certificate, private_key)]
     }
     if config.tls_require_client_cert:

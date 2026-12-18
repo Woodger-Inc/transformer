@@ -14,6 +14,12 @@ from app.contracts.flight.v24.arrow import (
     validate_prediction_file as validate_contract_prediction_file,
     validate_target_values,
 )
+from app.contracts.flight.v24.input_columns import (
+    FeatureBlocks,
+    InputChunks,
+    InputColumn,
+    InputRows,
+)
 from app.contracts.flight.v24.source_encoding import feature_block_dimensions
 from app.contracts.flight.v24.target_value_error import TargetValueError
 from app.contracts.json_types import JsonObject
@@ -140,14 +146,14 @@ class InputBatchValidator:
         self,
         batch: pa.RecordBatch,
     ) -> tuple[int, tuple[int, ...]]:
-        range_ordinals = batch.column(
-            self.schema.get_field_index("rangeOrdinal")
+        range_ordinals = cast(
+            pa.UInt32Array, batch.column(self.schema.get_field_index("rangeOrdinal"))
         )
-        example_offsets = batch.column(
-            self.schema.get_field_index("exampleOffset")
+        example_offsets = cast(
+            pa.UInt64Array, batch.column(self.schema.get_field_index("exampleOffset"))
         )
-        features: pa.StructArray = batch.column(
-            self.schema.get_field_index("features")
+        features = cast(
+            FeatureBlocks, batch.column(self.schema.get_field_index("features"))
         )
         _require_no_nulls(range_ordinals, "rangeOrdinal")
         _require_no_nulls(example_offsets, "exampleOffset")
@@ -158,10 +164,10 @@ class InputBatchValidator:
         logical_lengths: npt.NDArray[np.signedinteger] | None = None
         native_totals: list[int] = []
         for index, (_, window_rows, _) in enumerate(self.blocks):
-            block: pa.StructArray = features.field(index)
+            block = features.field(index)
             _require_no_nulls(block, f"features.b{index}")
-            native: pa.ListArray = block.field("nativeRows")
-            offsets: pa.ListArray = block.field("observationOffsets")
+            native = block.field("nativeRows")
+            offsets = block.field("observationOffsets")
             _require_no_nulls(native, f"features.b{index}.nativeRows")
             _require_no_nulls(
                 offsets,
@@ -180,8 +186,8 @@ class InputBatchValidator:
                     "feature block observation counts differ within a range chunk"
                 )
 
-            native_values: pa.FixedSizeListArray = native.flatten()
-            offset_values: pa.FixedSizeListArray = offsets.flatten()
+            native_values = native.flatten()
+            offset_values = offsets.flatten()
             _validate_native_values(native_values, index)
             _require_no_nulls(
                 offset_values,
@@ -218,8 +224,8 @@ class InputBatchValidator:
         logical_rows = int(logical_lengths.sum())
 
         if self.operation == "fit":
-            targets: pa.ListArray = batch.column(
-                self.schema.get_field_index("tgt")
+            targets = cast(
+                InputChunks, batch.column(self.schema.get_field_index("tgt"))
             )
             _require_no_nulls(targets, "tgt")
             target_lengths = np.diff(
@@ -229,7 +235,7 @@ class InputBatchValidator:
                 raise ValueError(
                     "tgt count differs from feature observations within a range chunk"
                 )
-            target_rows: pa.FixedSizeListArray = targets.flatten()
+            target_rows = targets.flatten()
             _require_no_nulls(target_rows, "tgt row")
             target_values = target_rows.flatten()
             _require_no_nulls(target_values, "tgt value")
@@ -324,7 +330,7 @@ def validate_prediction_file(
 
 
 def _validate_native_values(
-    rows: pa.FixedSizeListArray,
+    rows: InputRows,
     block_index: int,
 ) -> None:
     _require_no_nulls(rows, f"features.b{block_index}.nativeRows row")
@@ -337,7 +343,7 @@ def _validate_native_values(
         )
 
 
-def _require_no_nulls(array: pa.Array, name: str) -> None:
+def _require_no_nulls(array: InputColumn, name: str) -> None:
     if array.null_count:
         raise ValueError(f"Arrow field '{name}' must not contain nulls")
 

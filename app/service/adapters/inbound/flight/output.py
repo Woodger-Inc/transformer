@@ -22,29 +22,6 @@ class _TicketValue(Protocol):
     ticket: object
 
 
-class _IpcSource(Protocol):
-    closed: bool
-
-    def close(self) -> None: ...
-
-
-class _RecordBatchReader(Protocol):
-    schema: pa.Schema
-    num_record_batches: int
-
-    def get_batch(self, index: int) -> pa.RecordBatch: ...
-
-
-class _FlightFactory(Protocol):
-    def __call__(self, *args: object, **kwargs: object) -> object: ...
-
-
-_FLIGHT_CANCELLED = cast(
-    type[Exception],
-    vars(flight)["FlightCancelledError"],
-)
-
-
 class OutputHandler:
     def __init__(
         self,
@@ -59,7 +36,9 @@ class OutputHandler:
         self.metrics = metrics or OperationalMetrics()
         self.logger = logger or JsonLogger()
 
-    def get_flight_info(self, owner: str, descriptor: object) -> object:
+    def get_flight_info(
+        self, owner: str, descriptor: flight.FlightDescriptor
+    ) -> flight.FlightInfo:
         job_descriptor = parse_output_descriptor(descriptor)
         output = self.access.locate(
             owner,
@@ -68,7 +47,7 @@ class OutputHandler:
         )
         path = self.artifact_store.absolute_path(output.relative_path)
         with pa.memory_map(path, "r") as source:
-            reader = cast(_RecordBatchReader, ipc.RecordBatchFileReader(source))
+            reader = ipc.RecordBatchFileReader(source)
             schema = reader.schema
 
         grant = self.access.issue(
@@ -89,15 +68,14 @@ class OutputHandler:
             datetime.fromtimestamp(grant.expires_at, tz=UTC),
             type=pa.timestamp("s", tz="UTC"),
         )
-        ticket_factory = cast(_FlightFactory, vars(flight)["Ticket"])
-        endpoint_factory = cast(_FlightFactory, vars(flight)["FlightEndpoint"])
-        endpoint = endpoint_factory(
-            ticket_factory(grant.token),
+        endpoint = flight.FlightEndpoint(
+            flight.Ticket(grant.token),
             [],
-            expiration_time=expiry,
+            # В декларации FlightEndpoint указан только timestamp[us] без зоны.
+            # Flight принимает и сохраняет срок действия в UTC с точностью до секунды.
+            expiration_time=cast(pa.TimestampScalar, expiry),
         )
-        flight_info_factory = cast(_FlightFactory, vars(flight)["FlightInfo"])
-        return flight_info_factory(
+        return flight.FlightInfo(
             schema,
             descriptor,
             [endpoint],
@@ -111,7 +89,7 @@ class OutputHandler:
         context: FlightOutputContext,
         owner: str,
         ticket: object,
-    ) -> object:
+    ) -> flight.FlightDataStream:
         token = (
             cast(_TicketValue, ticket).ticket
             if hasattr(ticket, "ticket")
@@ -129,9 +107,9 @@ class OutputHandler:
             raise not_found("output ticket not found")
         output = self.access.resolve(owner, token_bytes)
         path = self.artifact_store.absolute_path(output.relative_path)
-        source = cast(_IpcSource, pa.memory_map(path, "r"))
+        source = pa.memory_map(path, "r")
         try:
-            reader = cast(_RecordBatchReader, ipc.RecordBatchFileReader(source))
+            reader = ipc.RecordBatchFileReader(source)
             batches = _stream_batches(
                 context,
                 source,
@@ -139,11 +117,7 @@ class OutputHandler:
             )
             observed_batches = self._observe_download(output, batches)
             try:
-                stream_factory = cast(
-                    _FlightFactory,
-                    vars(flight)["GeneratorStream"],
-                )
-                return stream_factory(reader.schema, observed_batches)
+                return flight.GeneratorStream(reader.schema, observed_batches)
             except BaseException:
                 observed_batches.close()
                 batches.close()
@@ -168,7 +142,7 @@ class OutputHandler:
                 batch_count += 1
                 byte_count += batch.nbytes
                 yield batch
-        except _FLIGHT_CANCELLED:
+        except flight.FlightCancelledError:
             status = "CANCELLED"
             raise
         except GeneratorExit:
@@ -217,8 +191,8 @@ class OutputHandler:
 
 def _stream_batches(
     context: FlightOutputContext,
-    source: _IpcSource,
-    reader: _RecordBatchReader,
+    source: pa.MemoryMappedFile,
+    reader: ipc.RecordBatchFileReader,
 ) -> Generator[pa.RecordBatch]:
     """Удерживать опубликованный IPC-файл открытым весь поток DoGet.
 
@@ -230,7 +204,7 @@ def _stream_batches(
     try:
         for index in range(reader.num_record_batches):
             if context.is_cancelled():
-                raise _FLIGHT_CANCELLED(
+                raise flight.FlightCancelledError(
                     "CANCELLED: output download was cancelled"
                 )
             batch = reader.get_batch(index)

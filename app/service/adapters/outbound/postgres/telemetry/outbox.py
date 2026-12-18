@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import Nullable, func, select
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.service.adapters.outbound.postgres.models import (
@@ -32,7 +32,7 @@ class PostgresMetricsOutbox:
                 select(
                     MetricsOutboxEntry,
                     TrainingMetricsArtifact,
-                    FitRunSummaryArtifact,
+                    Nullable(FitRunSummaryArtifact),
                 )
                 .join(
                     TrainingMetricsArtifact,
@@ -184,7 +184,7 @@ class PostgresMetricsOutbox:
                 select(
                     MetricsOutboxEntry,
                     TrainingMetricsArtifact,
-                    FitRunSummaryArtifact,
+                    Nullable(FitRunSummaryArtifact),
                 )
                 .join(
                     TrainingMetricsArtifact,
@@ -242,7 +242,7 @@ class PostgresMetricsOutbox:
                         ),
                         0,
                     ),
-                    func.min(MetricsOutboxEntry.created_at),
+                    Nullable(func.min(MetricsOutboxEntry.created_at)),
                 )
                 .outerjoin(
                     FitRunSummaryArtifact,

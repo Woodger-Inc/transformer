@@ -19,13 +19,7 @@ class _CallContext(Protocol):
     def get_middleware(self, key: str) -> object | None: ...
 
 
-class _FlightExceptionFactory(Protocol):
-    def __call__(self, message: str) -> Exception: ...
-
-
-class BearerAuthMiddleware(
-    flight.ServerMiddleware,  # pyright: ignore[reportUnknownMemberType, reportPrivateImportUsage, reportUntypedBaseClass]
-):
+class BearerAuthMiddleware(flight.ServerMiddleware):
     def __init__(
         self,
         owner_subject: str,
@@ -53,9 +47,7 @@ class BearerAuthMiddleware(
         )
 
 
-class BearerAuthMiddlewareFactory(
-    flight.ServerMiddlewareFactory,  # pyright: ignore[reportUnknownMemberType, reportPrivateImportUsage, reportUntypedBaseClass]
-):
+class BearerAuthMiddlewareFactory(flight.ServerMiddlewareFactory):
     def __init__(
         self,
         authenticator: AccessTokenAuthenticator,
@@ -80,7 +72,7 @@ class BearerAuthMiddlewareFactory(
                 started,
                 "UNAUTHENTICATED",
                 "missing bearer authorization metadata",
-                "FlightUnauthenticatedError",
+                flight.FlightUnauthenticatedError,
             )
         scheme, separator, token = value.partition(" ")
         if (
@@ -93,7 +85,7 @@ class BearerAuthMiddlewareFactory(
                 started,
                 "UNAUTHENTICATED",
                 "invalid bearer authorization metadata",
-                "FlightUnauthenticatedError",
+                flight.FlightUnauthenticatedError,
             )
 
         try:
@@ -104,7 +96,7 @@ class BearerAuthMiddlewareFactory(
                 started,
                 "UNAUTHENTICATED",
                 "invalid bearer credential",
-                "FlightUnauthenticatedError",
+                flight.FlightUnauthenticatedError,
             )
         except Exception:
             # Закрываем ошибку и никогда не раскрываем ошибку адаптера, которая
@@ -114,7 +106,7 @@ class BearerAuthMiddlewareFactory(
                 started,
                 "UNAVAILABLE",
                 "authentication service is unavailable",
-                "FlightUnavailableError",
+                flight.FlightUnavailableError,
             )
 
         return BearerAuthMiddleware(
@@ -131,7 +123,7 @@ class BearerAuthMiddlewareFactory(
         started: float,
         status: str,
         message: str,
-        exception_name: str,
+        error_type: type[flight.FlightError],
     ) -> NoReturn:
         elapsed = time.monotonic() - started
         self._metrics.record_rpc(method, status, elapsed)
@@ -141,7 +133,7 @@ class BearerAuthMiddlewareFactory(
             status=status,
             latencyMs=round(elapsed * 1000.0, 3),
         )
-        raise _flight_exception(exception_name, f"{status}: {message}")
+        raise error_type(f"{status}: {message}")
 
 
 def authenticated_owner_subject(context: _CallContext) -> str:
@@ -152,8 +144,7 @@ def authenticated_owner_subject(context: _CallContext) -> str:
         else cast(object, getattr(middleware, "owner_subject", None))
     )
     if not isinstance(owner_subject, str) or not owner_subject:
-        raise _flight_exception(
-            "FlightUnauthenticatedError",
+        raise flight.FlightUnauthenticatedError(
             "UNAUTHENTICATED: authentication middleware is unavailable",
         )
     return owner_subject
@@ -179,9 +170,3 @@ def _single_authorization_header(
         except UnicodeDecodeError:
             return None
     return value if isinstance(value, str) else None
-
-
-def _flight_exception(name: str, message: str) -> Exception:
-    """Создать исключение среды выполнения, отсутствующее в публичных декларациях PyArrow."""
-    factory = cast(_FlightExceptionFactory, vars(flight)[name])
-    return factory(message)

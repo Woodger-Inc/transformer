@@ -14,6 +14,7 @@ from app.contracts.flight.v24.arrow import (
     target_width,
     validate_target_values,
 )
+from app.contracts.flight.v24.input_columns import FeatureBlocks, InputChunks
 from app.contracts.flight.v24.source_encoding import feature_block_dimensions
 from app.contracts.json_types import JsonObject
 from app.worker.checkpoints.atomic import atomic_output_path
@@ -188,11 +189,11 @@ def _iter_committed_indexed_arrow(
             )
         for batch_index in range(reader.num_record_batches):
             batch = reader.get_batch(batch_index)
-            features: pa.StructArray = batch.column(
-                batch.schema.get_field_index("features")
+            features = cast(
+                FeatureBlocks, batch.column(batch.schema.get_field_index("features"))
             )
             target_column = (
-                batch.column(batch.schema.get_field_index("tgt"))
+                cast(InputChunks, batch.column(batch.schema.get_field_index("tgt")))
                 if require_target and materialize_targets
                 else None
             )
@@ -202,15 +203,9 @@ def _iter_committed_indexed_arrow(
                 for block_index, (_, window_rows, native_width) in enumerate(
                     blocks
                 ):
-                    block: pa.StructArray = features.field(block_index)
-                    native_scalar: pa.ListScalar = block.field(
-                        "nativeRows"
-                    )[chunk_index]
-                    offset_scalar: pa.ListScalar = block.field(
-                        "observationOffsets"
-                    )[chunk_index]
-                    native_values: pa.FixedSizeListArray = native_scalar.values
-                    offset_values: pa.FixedSizeListArray = offset_scalar.values
+                    block = features.field(block_index)
+                    native_values = block.field("nativeRows")[chunk_index].values
+                    offset_values = block.field("observationOffsets")[chunk_index].values
                     native = native_values.flatten().to_numpy(
                         zero_copy_only=False
                     ).reshape(-1, native_width)
@@ -314,15 +309,14 @@ def _decode_feature_block(
 
 
 def _committed_target_values(
-    column: pa.Array | None,
+    column: InputChunks | None,
     chunk_index: int,
     logical_rows: int,
     target_width: int,
 ) -> np.ndarray | None:
     if column is None:
         return None
-    scalar: pa.ListScalar = column[chunk_index]
-    rows: pa.FixedSizeListArray = scalar.values
+    rows = column[chunk_index].values
     values = rows.flatten().to_numpy(zero_copy_only=False).reshape(
         -1,
         target_width,

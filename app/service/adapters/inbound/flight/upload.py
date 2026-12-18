@@ -21,7 +21,7 @@ from app.service.domain.job import ErrorCode
 
 
 class PutMetadataWriter(Protocol):
-    def write(self, value: object) -> object: ...
+    def write(self, value: pa.Buffer, /) -> None: ...
 
 
 class UploadHandler:

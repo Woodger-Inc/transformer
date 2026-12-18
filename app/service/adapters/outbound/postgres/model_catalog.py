@@ -174,7 +174,7 @@ class PostgresModelCatalogStore:
 def _base_query(
     owner_subject: str,
     high_water_ordinal: int,
-) -> Select[tuple[PublishedModel]]:
+) -> Select[PublishedModel]:
     return (
         select(PublishedModel)
         .where(

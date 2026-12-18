@@ -106,7 +106,7 @@ def canonical_input_schema(
     if type(seq_len) is not int or seq_len <= 0:
         raise ValueError("seq_len must be a positive integer")
     blocks = feature_block_dimensions(source_encoding, feature_dim=feature_dim)
-    fields = [
+    fields: list[pa.Field] = [
         pa.field("rangeOrdinal", pa.uint32(), nullable=False),
         pa.field("exampleOffset", pa.uint64(), nullable=False),
         pa.field(
@@ -279,13 +279,14 @@ def _type_without_metadata(value_type: pa.DataType) -> pa.DataType:
         ))
     if pa.types.is_fixed_size_list(value_type):
         value_field = value_type.value_field
+        list_size: int = value_type.list_size
         return pa.list_(
             pa.field(
                 value_field.name,
                 _type_without_metadata(value_field.type),
                 nullable=value_field.nullable,
             ),
-            value_type.list_size,
+            list_size,
         )
     return value_type
 

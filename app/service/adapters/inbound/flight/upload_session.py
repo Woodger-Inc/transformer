@@ -37,12 +37,16 @@ class _ArrowBuffer(Protocol):
 
 
 class FlightStreamChunk(Protocol):
-    app_metadata: _ArrowBuffer | None
-    data: pa.RecordBatch | None
+    @property
+    def app_metadata(self) -> _ArrowBuffer | None: ...
+
+    @property
+    def data(self) -> pa.RecordBatch | None: ...
 
 
 class FlightStreamReader(Protocol):
-    schema: pa.Schema
+    @property
+    def schema(self) -> pa.Schema: ...
 
     def read_chunk(self) -> FlightStreamChunk: ...
 
@@ -182,7 +186,7 @@ class InputUploadSession:
                         )
                     self.ipc_writer = cast(
                         _IpcWriter,
-                        ipc.new_file(  # pyright: ignore[reportUnknownMemberType]
+                        ipc.new_file(
                             self.temporary_file,
                             self.reader.schema,
                         ),
