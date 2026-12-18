@@ -81,6 +81,15 @@ def test_config_rejects_unknown_override():
         load_config(environ={}, overrides={"unknown": True})
 
 
+def test_storage_match_check_is_opt_in():
+    assert not load_config(environ={}).require_storage_match
+    assert load_config(
+        environ={"TRANSFORMER_REQUIRE_STORAGE_MATCH": "true"}
+    ).require_storage_match
+    with pytest.raises(ValueError, match="TRANSFORMER_REQUIRE_STORAGE_MATCH"):
+        load_config(environ={"TRANSFORMER_REQUIRE_STORAGE_MATCH": "invalid"})
+
+
 def test_config_rejects_legacy_environment_namespace():
     with pytest.raises(ValueError, match="TRANSFORMER_FLIGHT_HOST"):
         load_config(

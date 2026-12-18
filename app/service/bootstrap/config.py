@@ -48,6 +48,7 @@ class _FlightServiceOverrides(TypedDict, total=False):
     subprocess_timeout_seconds: float
     input_idle_timeout_seconds: float
     acquire_idle_grace_seconds: float
+    require_storage_match: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -89,6 +90,7 @@ class FlightServiceConfig:
     acquire_idle_grace_seconds: float = (
         defaults.ACQUIRE_IDLE_GRACE_SECONDS_DEFAULT
     )
+    require_storage_match: bool = False
 
     @property
     def tls_enabled(self) -> bool:
@@ -141,6 +143,8 @@ class FlightServiceConfig:
         )
         if not isinstance(require_client_cert, bool):
             raise ValueError("tls_require_client_cert must be a boolean")
+        if not isinstance(cast(object, self.require_storage_match), bool):
+            raise ValueError("require_storage_match must be a boolean")
 
         cert_set = bool(self.tls_cert_file)
         key_set = bool(self.tls_key_file)

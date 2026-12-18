@@ -35,6 +35,28 @@ def test_runtime_directory_lock_excludes_second_service(spool):
     second.release_lock()
 
 
+def test_storage_match_allows_first_start_and_restart(spool):
+    spool.require_storage_match(None)
+    assert not Path(spool.epoch_path).exists()
+    epoch = spool.storage_epoch()
+    spool.require_storage_match(epoch)
+    assert spool.storage_epoch() == epoch
+
+
+def test_storage_match_rejects_empty_runtime_for_existing_database(spool):
+    with pytest.raises(RuntimeError, match="storage-epoch"):
+        spool.require_storage_match(str(uuid.uuid4()))
+    assert not Path(spool.epoch_path).exists()
+
+
+def test_storage_match_rejects_another_database_without_replacing_epoch(spool):
+    epoch = spool.storage_epoch()
+    for other in (None, str(uuid.uuid4())):
+        with pytest.raises(RuntimeError, match="storage-epoch"):
+            spool.require_storage_match(other)
+        assert spool.storage_epoch() == epoch
+
+
 def test_run_telemetry_uses_an_independent_storage_root(spool):
     job_id = str(uuid.uuid4())
     path = spool.telemetry_metrics_path(job_id)

@@ -43,6 +43,7 @@ from app.service.adapters.outbound.postgres.models import (
     JobAttempt,
     JobIdentity,
     JobOutput,
+    RuntimeState,
     TrainingRecoveryCheckpoint,
 )
 from app.service.adapters.outbound.postgres.session import Database
@@ -1366,14 +1367,25 @@ class Ledger:
     def delete_terminal_jobs_before(self, cutoff: float) -> list[str]:
         return self._maintenance.delete_terminal_jobs_before(cutoff)
 
+    def stored_runtime_epoch(self) -> str | None:
+        with self.database.session() as session:
+            state = session.get(RuntimeState, "storage_epoch")
+            if state is not None:
+                return state.value
+            if session.scalar(select(Job.job_id).limit(1)) is not None:
+                raise RuntimeError("existing jobs have no storage_epoch in PostgreSQL")
+            return None
+
     def synchronize_runtime_epoch(
         self,
         epoch: str,
         *,
+        require_match: bool = False,
         now: float | None = None,
     ) -> JsonObject:
         return self._maintenance.synchronize_runtime_epoch(
             epoch,
+            require_match=require_match,
             now=now,
         )
 

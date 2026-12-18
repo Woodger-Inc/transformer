@@ -282,6 +282,7 @@ class MaintenanceLedgerSlice:
         self,
         epoch: str,
         *,
+        require_match: bool = False,
         now: float | None = None,
     ) -> JsonObject:
         epoch = canonical_uuid(epoch, "runtime storage epoch")
@@ -313,6 +314,9 @@ class MaintenanceLedgerSlice:
                 if runtime_input is not None:
                     discarded_jobs.append(job.job_id)
             reset = state is not None or bool(discarded_jobs)
+            # Другой экземпляр мог зарегистрировать своё хранилище после проверки при старте.
+            if require_match and reset:
+                raise RuntimeError("storage-epoch changed during Flight startup")
             if discarded_jobs:
                 session.execute(
                     delete(IdempotencyRecord).where(

@@ -194,6 +194,8 @@ class FlightApplication:
                 Database(database_config),
                 logger=logger,
             ).initialize()
+            if config.require_storage_match:
+                spool.require_storage_match(ledger.stored_runtime_epoch())
             published_models = PublishedModelStore(ledger.database)
             build_identity = load_build_identity()
             metrics_outbox = PostgresMetricsOutbox(ledger.database)
@@ -277,7 +279,8 @@ class FlightApplication:
                 recovery_store.cleanup_temporary_files()
             )
             epoch_result = ledger.synchronize_runtime_epoch(
-                spool.storage_epoch()
+                spool.storage_epoch(),
+                require_match=config.require_storage_match,
             )
             startup_reconciliation = ledger.reconcile_startup_jobs()
             temporary_paths = _string_list(

@@ -129,16 +129,29 @@ class Spool:
     def release_lock(self) -> None:
         self.lock.release()
 
-    def storage_epoch(self) -> str:
-        """Вернуть поколение рабочего хранилища, создав его при отсутствии."""
+    def _read_storage_epoch(self) -> str | None:
         try:
             with open(self.epoch_path, encoding="ascii") as source:
                 value = source.read().strip()
             return _uuid_component(value, "storage epoch")
         except FileNotFoundError:
+            return None
+
+    def require_storage_match(self, expected: str | None) -> None:
+        """До очистки файлов отличить первый запуск от подмены рабочего каталога."""
+        if self._read_storage_epoch() != expected:
+            raise RuntimeError(
+                "storage-epoch does not match PostgreSQL. "
+                "Check the runtime mount and database before starting Flight."
+            )
+
+    def storage_epoch(self) -> str:
+        """Вернуть поколение рабочего хранилища, создав его при отсутствии."""
+        value = self._read_storage_epoch()
+        if value is None:
             value = str(uuid.uuid4())
             self.atomic_write_bytes(self.epoch_path, f"{value}\n".encode("ascii"))
-            return value
+        return value
 
     def input_directory(self, job_id: str) -> str:
         return os.path.join(self.job_directory(job_id), "inputs")
